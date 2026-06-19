@@ -104,9 +104,10 @@ function ConvertTo-NotionProperties {
           Cost Unit          → select
           Billing Cycle      → select
           Renewal Date       → date
-          Assigned Licenses  → number
-          Total Licenses     → number
-          Source             → multi_select
+          Assigned Licenses          → number
+          Total Licenses             → number
+          Available Seats/licenses   → number
+          Source                     → multi_select
           Last Synced        → date
           Notes              → rich_text
     #>
@@ -124,7 +125,7 @@ function ConvertTo-NotionProperties {
     }
 
     if ($Service.Category)     { $props["Category"]      = @{ select = @{ name = $Service.Category } } }
-    if ($Service.Status)       { $props["Status"]        = @{ select = @{ name = $Service.Status } } }
+    if ($Service.Status)       { $props["Status"]        = @{ status = @{ name = $Service.Status } } }
     if ($null -ne $Service.Cost) { $props["Cost"]        = @{ number = $Service.Cost } }
     if ($Service.CostUnit)     { $props["Cost Unit"]     = @{ select = @{ name = $Service.CostUnit } } }
     if ($Service.BillingCycle) { $props["Billing Cycle"] = @{ select = @{ name = $Service.BillingCycle } } }
@@ -141,9 +142,13 @@ function ConvertTo-NotionProperties {
         $props["Total Licenses"] = @{ number = [int]$Service.TotalLicenses }
     }
 
+    if ($null -ne $Service.AvailableLicenses) {
+        $props["Available Seats/licenses"] = @{ number = [int]$Service.AvailableLicenses }
+    }
+
     if ($Service.Source) {
         $sources = @($Service.Source) | ForEach-Object { @{ name = $_ } }
-        $props["Source"] = @{ multi_select = $sources }
+        $props["Source"] = @{ multi_select = @(,$sources) }
     }
 
     if ($Service.Notes) {
@@ -177,25 +182,32 @@ function Sync-ServiceToNotion {
 
     if ($existingId) {
         # UPDATE
+        Write-Log "  → Found existing page for '$($Service.ServiceName)', sending PATCH..." -Level INFO
         if ($PSCmdlet.ShouldProcess($Service.ServiceName, "Update in Notion")) {
             $body = @{ properties = $properties } | ConvertTo-Json -Depth 10
 
             try {
-                Invoke-RestMethod `
+                $response = Invoke-RestMethod `
                     -Uri "https://api.notion.com/v1/pages/$existingId" `
                     -Method Patch `
                     -Headers $headers `
-                    -Body $body | Out-Null
+                    -Body $body
 
-                Write-Log "  ↻ Updated: $($Service.ServiceName)" -Level SUCCESS
+                Write-Log "  ↻ Updated: $($Service.ServiceName) (page: $($response.id))" -Level SUCCESS
             }
             catch {
-                Write-Log "  ✗ Update failed: $($Service.ServiceName) — $_" -Level ERROR
+                $detail = $_.ErrorDetails.Message
+                $msg = if ($detail) { "$_ — $detail" } else { "$_" }
+                Write-Log "  ✗ Update failed: $($Service.ServiceName) — $msg" -Level ERROR
             }
+        }
+        else {
+            Write-Log "  ⚠ Skipped (WhatIf active): $($Service.ServiceName)" -Level WARN
         }
     }
     else {
         # CREATE
+        Write-Log "  → No existing page for '$($Service.ServiceName)', sending POST..." -Level INFO
         if ($PSCmdlet.ShouldProcess($Service.ServiceName, "Create in Notion")) {
             $body = @{
                 parent     = @{ database_id = $Config.NotionDatabaseId }
@@ -203,17 +215,22 @@ function Sync-ServiceToNotion {
             } | ConvertTo-Json -Depth 10
 
             try {
-                Invoke-RestMethod `
+                $response = Invoke-RestMethod `
                     -Uri "https://api.notion.com/v1/pages" `
                     -Method Post `
                     -Headers $headers `
-                    -Body $body | Out-Null
+                    -Body $body
 
-                Write-Log "  ✚ Created: $($Service.ServiceName)" -Level SUCCESS
+                Write-Log "  ✚ Created: $($Service.ServiceName) (page: $($response.id))" -Level SUCCESS
             }
             catch {
-                Write-Log "  ✗ Create failed: $($Service.ServiceName) — $_" -Level ERROR
+                $detail = $_.ErrorDetails.Message
+                $msg = if ($detail) { "$_ — $detail" } else { "$_" }
+                Write-Log "  ✗ Create failed: $($Service.ServiceName) — $msg" -Level ERROR
             }
+        }
+        else {
+            Write-Log "  ⚠ Skipped (WhatIf active): $($Service.ServiceName)" -Level WARN
         }
     }
 

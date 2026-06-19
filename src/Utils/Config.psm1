@@ -16,9 +16,7 @@ function Import-EnvFile {
         if ($parts.Count -eq 2) {
             $key   = $parts[0].Trim()
             $value = $parts[1].Trim().Trim('"').Trim("'")
-            if (-not [System.Environment]::GetEnvironmentVariable($key)) {
-                [System.Environment]::SetEnvironmentVariable($key, $value, 'Process')
-            }
+            [System.Environment]::SetEnvironmentVariable($key, $value, 'Process')
         }
     }
 }
