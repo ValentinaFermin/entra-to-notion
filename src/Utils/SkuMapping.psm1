@@ -8,6 +8,67 @@
 #>
 
 $script:SkuNameCache = $null
+$script:PriceCatalog = $null
+
+function Get-PriceCatalog {
+    if ($script:PriceCatalog) { return $script:PriceCatalog }
+
+    $catalogPath = Join-Path $PSScriptRoot ".." ".." "config" "sku-prices.json"
+    if (-not (Test-Path $catalogPath)) {
+        Write-Log "No price catalog at $catalogPath — costs will be empty" -Level WARN
+        $script:PriceCatalog = @{ licenses = @{}; apps = @{} }
+        return $script:PriceCatalog
+    }
+
+    try {
+        $raw = Get-Content $catalogPath -Raw | ConvertFrom-Json
+        $licenses = @{}
+        $apps     = @{}
+
+        foreach ($prop in $raw.licenses.PSObject.Properties) {
+            if ($null -ne $prop.Value) {
+                $licenses[$prop.Name] = [decimal]$prop.Value
+            }
+        }
+        foreach ($prop in $raw.apps.PSObject.Properties) {
+            if ($null -ne $prop.Value) {
+                $apps[$prop.Name.ToLower()] = [decimal]$prop.Value
+            }
+        }
+
+        Write-Log "Loaded price catalog — $($licenses.Count) license SKUs, $($apps.Count) apps with pricing" -Level SUCCESS
+        $script:PriceCatalog = @{ licenses = $licenses; apps = $apps }
+        return $script:PriceCatalog
+    }
+    catch {
+        Write-Log "Failed to parse price catalog: $_" -Level WARN
+        $script:PriceCatalog = @{ licenses = @{}; apps = @{} }
+        return $script:PriceCatalog
+    }
+}
+
+function Resolve-ServiceCost {
+    param(
+        [string]$SkuPartNumber,
+        [string]$AppName,
+        [hashtable]$PriceCatalog
+    )
+
+    if ($SkuPartNumber -and $PriceCatalog.licenses.ContainsKey($SkuPartNumber)) {
+        return $PriceCatalog.licenses[$SkuPartNumber]
+    }
+
+    if ($AppName) {
+        $appLower = $AppName.ToLower()
+        foreach ($key in $PriceCatalog.apps.Keys) {
+            if ($appLower -match [regex]::Escape($key)) {
+                return $PriceCatalog.apps[$key]
+            }
+        }
+    }
+
+    return $null
+}
 
 function Get-SkuNameMapping {
     <#
@@ -116,4 +177,4 @@ function Get-AppCategory {
     return "Collaboration"
 }
 
-Export-ModuleMember -Function Get-SkuNameMapping, Resolve-SkuFriendlyName, Get-SkuCategory, Get-AppCategory
+Export-ModuleMember -Function Get-SkuNameMapping, Resolve-SkuFriendlyName, Get-SkuCategory, Get-AppCategory, Get-PriceCatalog, Resolve-ServiceCost

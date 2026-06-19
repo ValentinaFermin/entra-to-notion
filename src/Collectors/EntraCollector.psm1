@@ -93,7 +93,7 @@ function Get-EntraLicenses {
 
     Write-Section "Entra ID — License SKUs"
 
-    # Get friendly name mapping
+    $priceCatalog = Get-PriceCatalog
     $nameMap = Get-SkuNameMapping
 
     # Get all subscribed SKUs
@@ -152,19 +152,21 @@ function Get-EntraLicenses {
         }
 
         $category = Get-SkuCategory -SkuName $sku.SkuPartNumber
+        $unitCost = Resolve-ServiceCost -SkuPartNumber $sku.SkuPartNumber -PriceCatalog $priceCatalog
 
         [PSCustomObject]@{
             ServiceName      = $friendlyName
             SkuPartNumber    = $sku.SkuPartNumber
             Category         = $category
             Status           = $status
-            Cost             = $null
+            Cost             = $unitCost
             CostUnit         = "/user/mo"
             BillingCycle     = "Annual"
             RenewalDate      = $renewalDate
-            AssignedLicenses = $consumed
-            TotalLicenses    = $total
-            Source           = "Entra ID"
+            AssignedLicenses   = $consumed
+            TotalLicenses      = $total
+            AvailableLicenses  = $available
+            Source             = "Entra ID"
             Notes            = "$available unused licenses. SKU: $($sku.SkuPartNumber)"
             RecordType       = "License"
         }
@@ -212,6 +214,8 @@ function Get-EntraEnterpriseApps {
     }
 
     Write-Log "$($thirdParty.Count) are 3rd-party SaaS apps"
+
+    $priceCatalog = Get-PriceCatalog
 
     $results = foreach ($app in $thirdParty) {
         # --- Sign-in activity ---
@@ -279,18 +283,21 @@ function Get-EntraEnterpriseApps {
         # For open-access apps, AssignedLicenses = $null (not 0, which is misleading)
         $assignedCount = if ($openAccess) { $null } else { $userCount }
 
+        $unitCost = Resolve-ServiceCost -AppName $app.DisplayName -PriceCatalog $priceCatalog
+
         [PSCustomObject]@{
             ServiceName      = $app.DisplayName
             SkuPartNumber    = $null
             Category         = Get-AppCategory -AppName $app.DisplayName
             Status           = $status
-            Cost             = $null
+            Cost             = $unitCost
             CostUnit         = "/user/mo"
             BillingCycle     = $null
             RenewalDate      = $null
-            AssignedLicenses = $assignedCount
-            TotalLicenses    = $null
-            Source           = "Entra ID"
+            AssignedLicenses   = $assignedCount
+            TotalLicenses      = $null
+            AvailableLicenses  = $null
+            Source             = "Entra ID"
             Notes            = ($notesParts -join ". ") + "."
             RecordType       = "Enterprise App"
         }
